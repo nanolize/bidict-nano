@@ -3,6 +3,15 @@
    are often used to show this doc and that are unaware of Sphinx (GitHub.com, PyPI.org, etc.).
    Use :doc: rather than :ref: here for better interop as well.)
 
+.. important::
+
+   This repository is a `nanolized <https://nanolize.github.io/nanolize-project-page/>`_ rewrite of `jab/bidict <https://github.com/jab/bidict/tree/299fedc89f1d70d5d41cf7922564b376d3e2d435>`_ (``299fedc8``).
+
+   **−51.7% rewritten tokens** excl. ``uv.lock`` (``57,009 → 27,524``) · **18 / 18 capabilities kept** (``scope=all``) · **53 / 53 frozen behavior checks pass** · **2 / 2 installation checks pass**
+
+   👉 Read `README_NANO.md <README_NANO.md>`_ for full nanolization metrics, verification evidence, differences from upstream, and known gaps. The original upstream README is preserved below.
+
+----
 
 bidict
 ======
@@ -233,8 +242,8 @@ try these alternate links instead:
 
 .. [#fn-intro] `<https://bidict.readthedocs.io/intro.html>`__ | `<docs/intro.rst>`__
 
-.. [#fn-changelog] `<https://bidict.readthedocs.io/changelog.html>`__ | `<CHANGELOG.rst>`__
+.. [#fn-changelog] `<https://bidict.readthedocs.io/changelog.html>`__ | `CHANGELOG.rst <https://github.com/jab/bidict/blob/299fedc89f1d70d5d41cf7922564b376d3e2d435/CHANGELOG.rst>`__
 
 .. [#fn-learning] `<https://bidict.readthedocs.io/learning-from-bidict.html>`__ | `<docs/learning-from-bidict.rst>`__
 
-.. [#fn-contributing] `<https://bidict.readthedocs.io/contributors-guide.html>`__ | `<CONTRIBUTING.rst>`__
+.. [#fn-contributing] `<https://bidict.readthedocs.io/contributors-guide.html>`__ | `CONTRIBUTING.rst <https://github.com/jab/bidict/blob/299fedc89f1d70d5d41cf7922564b376d3e2d435/CONTRIBUTING.rst>`__

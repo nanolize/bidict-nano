@@ -4,58 +4,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-
-# ============================================================================
-#                    * Welcome to the bidict source code *
-# ============================================================================
-
-# Reading through the code? You'll find a "Code review nav" comment like the one
-# below at the top and bottom of the key source files. Follow these cues to take
-# a path through the code that's optimized for familiarizing yourself with it.
-#
-# If you're not reading this on https://github.com/jab/bidict already, go there
-# to ensure you have the latest version of the code. While there, you can also
-# star the project, watch it for updates, fork the code, and submit an issue or
-# pull request with any proposed changes. More information can be found linked
-# from README.rst, which is also shown on https://github.com/jab/bidict.
-
-#                             * Code review nav *
-# ============================================================================
-#                             Current: __init__.py             Next: _abc.py →
-# ============================================================================
-
-
-"""The bidirectional mapping library for Python.
-
-----
-
-bidict by example:
-
-.. code-block:: python
-
-   >>> from bidict import bidict
-   >>> element_by_symbol = bidict({'H': 'hydrogen'})
-   >>> element_by_symbol['H']
-   'hydrogen'
-   >>> element_by_symbol.inverse['hydrogen']
-   'H'
-
-
-Please see https://github.com/jab/bidict for the most up-to-date code and
-https://bidict.readthedocs.io for the most up-to-date documentation
-if you are reading this elsewhere.
-
-----
-
-.. :copyright: (c) 2009-2026 Joshua Bronson.
-.. :license: MPLv2. See LICENSE for details.
-"""
-
-# Use private aliases to not re-export these publicly (for Sphinx automodule with imported-members).
+# Private aliases keep these out of the names that the package exports.
 from __future__ import annotations as _annotations
 
 import sys as _sys
-from contextlib import suppress as _suppress
 
 from ._abc import BidirectionalMapping as BidirectionalMapping
 from ._abc import MutableBidirectionalMapping as MutableBidirectionalMapping
@@ -83,22 +35,19 @@ from ._orderedbase import OrderedBidictBase as OrderedBidictBase
 from ._orderedbidict import OrderedBidict as OrderedBidict
 
 
-# Set __module__ of re-exported classes to the 'bidict' top-level module, so that e.g.
-# 'bidict.bidict' shows up as 'bidict.bidict` rather than 'bidict._bidict.bidict'.
-for _obj in tuple(locals().values()):  # pragma: no cover
-    if not getattr(_obj, '__module__', '').startswith('bidict.'):
+for _obj in tuple(globals().values()):
+    _module = getattr(_obj, '__module__', '')
+    if not _module.startswith('bidict.'):
         continue
-    # `from __future__ import annotations` leaves a class's annotations as strings in its namespace, and
-    # typing.get_type_hints() evaluates those in the module its __module__ names. So evaluate them first,
-    # in the module that defined them (which means they can't name anything imported only for type checking).
-    if isinstance(_obj, type) and (_ann := vars(_obj).get('__annotations__')):
-        _globals = vars(_sys.modules[_obj.__module__])
-        _obj.__annotations__ = {k: eval(v, _globals) if isinstance(v, str) else v for (k, v) in _ann.items()}
-    with _suppress(AttributeError):
+    # typing.get_type_hints() evaluates a class's string annotations in the module that its __module__ names,
+    # so evaluate them here, in the module that defines the class, before renaming that.
+    if isinstance(_obj, type) and '__annotations__' in vars(_obj):
+        _globals = vars(_sys.modules[_module])
+        _obj.__annotations__ = {
+            _name: eval(_ann, _globals) if isinstance(_ann, str) else _ann
+            for _name, _ann in _obj.__annotations__.items()
+        }
+    try:
         _obj.__module__ = 'bidict'
-
-
-#                             * Code review nav *
-# ============================================================================
-#                             Current: __init__.py             Next: _abc.py →
-# ============================================================================
+    except AttributeError:
+        pass

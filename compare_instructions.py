@@ -17,55 +17,48 @@ from __future__ import annotations
 
 import argparse
 import json
-import typing as t
 from pathlib import Path
 
 
-class Change(t.NamedTuple):
-    name: str
-    baseline: int
-    current: int
-
-    @property
-    def pct(self) -> float:
-        return (self.current - self.baseline) / self.baseline * 100
-
-
 def load(path: Path) -> dict[str, int]:
-    # Instruction counts rather than the combined estimate that callgrind.py also records: the
-    # estimate's cache-miss terms depend on the process's memory layout, which varies with its
-    # history, and have been seen to move a benchmark's estimate by 5.4% between runs of the same
-    # revision while its instruction count moved by 0.002%.
+    # Instruction counts, not callgrind.py's estimate, whose cache-miss terms vary between runs of one revision.
     return {name: result['Ir'] for name, result in json.loads(path.read_text(encoding='utf-8')).items()}
 
 
-def fmt_pct(pct: float) -> str:
-    return f'{pct:+.2f}%'
+def pct(baseline: int, current: int) -> float:
+    return (current - baseline) / baseline * 100
 
 
-def table(changes: t.Iterable[Change]) -> list[str]:
-    rows = ['| Benchmark | Baseline | This revision | Change |', '| :-- | --: | --: | --: |']
-    rows.extend(f'| `{c.name}` | {c.baseline:,} | {c.current:,} | {fmt_pct(c.pct)} |' for c in changes)
-    return rows
+def table(rows: list[tuple[str, int, int, float]]) -> list[str]:
+    return [
+        '| Benchmark | Baseline | This revision | Change |',
+        '| :-- | --: | --: | --: |',
+        *(f'| `{name}` | {old:,} | {new:,} | {change:+.2f}% |' for name, old, new, change in rows),
+    ]
+
+
+def names(prefix: str, benchmarks: list[str]) -> list[str]:
+    return ['', prefix + ', '.join(f'`{name}`' for name in benchmarks) + '.'] if benchmarks else []
 
 
 def compare(
     baseline: dict[str, int], current: dict[str, int], threshold: float, total_threshold: float
 ) -> tuple[str, str, str]:
     """Return the state, a one-line summary, and a Markdown report."""
-    changes = [Change(name, baseline[name], count) for name, count in current.items() if name in baseline]
-    regressed = sorted((c for c in changes if c.pct > threshold), key=lambda c: -c.pct)
-    improved = sorted((c for c in changes if c.pct < -threshold), key=lambda c: c.pct)
-    # Only benchmarks in both runs count toward the total, so that adding or removing one does not
-    # register as a change in the others.
-    total = Change('total', sum(c.baseline for c in changes), sum(c.current for c in changes))
-    if regressed or total.pct > total_threshold:
+    # Only benchmarks in both runs are compared, so that adding or removing one does not change the total.
+    common = [(name, baseline[name], count) for name, count in current.items() if name in baseline]
+    rows = [(*row, pct(*row[1:])) for row in common]
+    regressed = sorted((row for row in rows if row[3] > threshold), key=lambda row: -row[3])
+    improved = sorted((row for row in rows if row[3] < -threshold), key=lambda row: row[3])
+    old_total, new_total = sum(row[1] for row in rows), sum(row[2] for row in rows)
+    total = pct(old_total, new_total)
+    if regressed or total > total_threshold:
         state = 'regression'
-    elif improved or total.pct < -total_threshold:
+    elif improved or total < -total_threshold:
         state = 'improved'
     else:
         state = 'ok'
-    n = len(changes)
+    n = len(rows)
     if regressed:
         summary = f'{len(regressed)} of {n} benchmarks regressed by more than {threshold}%'
         if improved:
@@ -74,20 +67,21 @@ def compare(
         summary = f'{len(improved)} of {n} benchmarks improved by more than {threshold}%'
     else:
         summary = f'none of {n} benchmarks changed by more than {threshold}%'
-    summary += f'; their total changed by {fmt_pct(total.pct)}'
-    if abs(total.pct) > total_threshold:
+    summary += f'; their total changed by {total:+.2f}%'
+    if abs(total) > total_threshold:
         summary += f', more than {total_threshold}%'
-
-    report = []
-    if regressed or improved:
-        report += [*table(regressed + improved), '']
-    total_change = f'{total.baseline:,} → {total.current:,} ({fmt_pct(total.pct)})'
-    report.append(f'Total of the {n} benchmarks in both runs: {total_change}.')
-    if added := [name for name in current if name not in baseline]:
-        report += ['', 'New, so not compared: ' + ', '.join(f'`{name}`' for name in added) + '.']
-    if removed := [name for name in baseline if name not in current]:
-        report += ['', 'In the baseline but not run: ' + ', '.join(f'`{name}`' for name in removed) + '.']
-    report += ['', '<details><summary>All benchmarks</summary>', '', *table(changes), '', '</details>']
+    report = [
+        *([*table(regressed + improved), ''] if regressed or improved else []),
+        f'Total of the {n} benchmarks in both runs: {old_total:,} → {new_total:,} ({total:+.2f}%).',
+        *names('New, so not compared: ', [name for name in current if name not in baseline]),
+        *names('In the baseline but not run: ', [name for name in baseline if name not in current]),
+        '',
+        '<details><summary>All benchmarks</summary>',
+        '',
+        *table(rows),
+        '',
+        '</details>',
+    ]
     return state, summary, '\n'.join(report) + '\n'
 
 

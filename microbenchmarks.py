@@ -4,11 +4,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-"""Microbenchmarks.
-
-Uses https://pytest-benchmark.readthedocs.io/en/v4.0.0/pedantic.html,
-which ../callgrind.py (as used by ../.github/workflows/benchmark.yml) requires.
-"""
+# Every benchmark uses benchmark.pedantic(), which callgrind.py requires.
 
 from __future__ import annotations
 
@@ -17,7 +13,6 @@ import operator
 import pickle
 import typing as t
 from collections import deque
-from collections.abc import Mapping
 from functools import partial
 
 import pytest
@@ -28,165 +23,94 @@ import callgrind
 
 consume: t.Any = partial(deque, maxlen=0)
 
-#: Rounds per benchmark. When the benchmarks are timed, the reported figure is the min over
-#: these, so that one unlucky sample cannot dominate a result. (pedantic() defaults to a single
-#: round, i.e. no filtering.) ../callgrind.py counts instructions instead, which needs no such
-#: filtering, so it gets one round: more would multiply its cost, and pytest-benchmark's
-#: statistics over several rounds' timings would perturb the counts of the benchmarks after.
+#: Timings take the min over the rounds. callgrind.py counts instructions instead, which needs no such
+#: filtering, and pytest-benchmark's statistics over several rounds would perturb the counts that follow.
 ROUNDS = 1 if callgrind.ACTIVE else 5
 
-#: Iterations per round for an operation too cheap to measure on its own. Running this suite
-#: under ../callgrind.py puts a fixed floor of roughly 11,000 instructions on each round of timed
-#: calls -- some 25 times what e.g. a lookup costs -- so unless the operation is repeated within
-#: the round, the result is nearly all floor and carries little signal. Only valid for operations
-#: that can be repeated without fresh setup.
+#: Iterations per round of an operation that can be repeated without fresh setup, and is too cheap to measure
+#: once: under callgrind.py each round of timed calls has a fixed floor of roughly 11,000 instructions.
 CHEAP_ITERATIONS = 1000
 
-#: Roughly how many items a single round should process, for operations whose cost scales
-#: with the number of items. See :func:`scaled_iterations`.
 TARGET_ITEMS_PER_ROUND = 20_000
 
-
-def scaled_iterations(n: int) -> int:
-    """Iterations per round for an operation whose cost scales with *n*.
-
-    Keeps the work done per round roughly constant across sizes, so that the smallest sizes
-    clear the measurement floor described above without making the largest ones slow.
-    """
-    return max(1, TARGET_ITEMS_PER_ROUND // n)
-
-
-#: Writes performed per timed call by the single-item write benchmarks below.
-#:
-#: Those benchmarks cannot use `iterations`: each needs a bidict in a known state, setup runs
-#: once per round rather than once per iteration, and repeating a write would not exercise the
-#: same path the second time. That left one write per timed call, which costs about as much as
-#: the floor above, so the reported figure was largely floor. Batching this many
-#: writes into a single timed call lifts them clear of it, at a fraction of what raising `rounds`
-#: to the same effect would cost, since the per-round setup copies the whole bidict.
-#:
-#: They therefore measure the cost of a run of writes rather than of one in isolation. For the
-#: smaller sizes the batch consumes most of the contained items, so the bidict grows or shrinks
-#: appreciably during it -- which is representative, and identical across the revisions being
-#: compared, so it does not affect what the comparison means.
+#: Single-item writes cannot be repeated with `iterations`, since setup runs once per round. So that they
+#: clear the floor above, each timed call makes a batch of them, all taking the same path through the code.
 WRITES_PER_ROUND = 1_000
-
-
-def scaled_writes(n: int) -> int:
-    """How many writes the single-item write benchmarks perform per timed call, for size *n*.
-
-    Capped by *n*, since some of them consume a distinct contained item per write.
-    """
-    return min(n, WRITES_PER_ROUND)
-
 
 LENS = (100, 1_000, 10_000)
 DATASET_NAMES = ('int', 'str')
 
+Setup: t.TypeAlias = tuple[tuple[t.Any, ...], dict[str, t.Any]]
 
-INT_DICTS_BY_LEN: dict[int, dict[int, int]] = {n: {i: i for i in range(n)} for n in LENS}
-STR_DICTS_BY_LEN: dict[int, dict[str, str]] = {n: {f'key{i}': f'value{i}' for i in range(n)} for n in LENS}
-DICTS_BY_KIND_AND_LEN: dict[str, dict[int, dict[t.Any, t.Any]]] = {
-    'int': INT_DICTS_BY_LEN,
-    'str': STR_DICTS_BY_LEN,
-}
-BIDICTS_BY_KIND_AND_LEN: dict[str, dict[int, bidict.bidict[t.Any, t.Any]]] = {
-    kind: {n: bidict.bidict(other) for n, other in dicts_by_len.items()}
-    for kind, dicts_by_len in DICTS_BY_KIND_AND_LEN.items()
-}
-LOOKUP_ITEMS_BY_KIND_AND_LEN: dict[str, dict[int, tuple[t.Any, t.Any]]] = {
-    kind: {n: next(iter(other.items())) for n, other in dicts_by_len.items()}
-    for kind, dicts_by_len in DICTS_BY_KIND_AND_LEN.items()
-}
 
-INT_BIDICTS_BY_LEN: dict[int, bidict.bidict[int, int]] = t.cast(
-    'dict[int, bidict.bidict[int, int]]',
-    BIDICTS_BY_KIND_AND_LEN['int'],
-)
-ORDERED_BIDICTS_BY_LEN: dict[int, bidict.OrderedBidict[int, int]] = {
-    n: bidict.OrderedBidict(INT_DICTS_BY_LEN[n]) for n in LENS
-}
+def scaled_iterations(n: int) -> int:
+    """Iterations per round that keep the items processed per round roughly constant across sizes."""
+    return max(1, TARGET_ITEMS_PER_ROUND // n)
 
-INT_DICTS_BY_LEN_DUPVAL_EARLY: dict[int, dict[int, int]] = {
-    n: dict([(0, 0), (1, 0), *((i, i) for i in range(2, n))]) for n in LENS
-}
-INT_DICTS_BY_LEN_DUPVAL_LATE: dict[int, dict[int, int]] = {n: {**INT_DICTS_BY_LEN[n], n - 1: 0} for n in LENS}
 
-# One batch of items per single-item write benchmark, sized by scaled_writes(). Every item in
-# a batch takes the same path through the code as the others, so the batch measures that path.
+def scaled_writes(n: int) -> int:
+    # Capped by n: some batches consume a distinct contained item per write.
+    return min(n, WRITES_PER_ROUND)
 
-#: New keys and new values: no duplication.
-SETITEM_NEW_ITEMS_BY_LEN: dict[int, list[tuple[int, int]]] = {
-    n: [(-i, -i) for i in range(1, scaled_writes(n) + 1)] for n in LENS
-}
-SETITEM_NEW_RESULTS_BY_LEN: dict[int, dict[int, int]] = {
-    n: INT_DICTS_BY_LEN[n] | dict(SETITEM_NEW_ITEMS_BY_LEN[n]) for n in LENS
-}
 
-#: Contained keys paired with new values: key duplication.
-SETITEM_REPLACE_ITEMS_BY_LEN: dict[int, list[tuple[int, int]]] = {
-    n: [(n - i, -i) for i in range(1, scaled_writes(n) + 1)] for n in LENS
+INT_DICTS: dict[int, dict[int, int]] = {n: {i: i for i in range(n)} for n in LENS}
+DICTS: dict[str, dict[int, dict[t.Any, t.Any]]] = {
+    'int': INT_DICTS,
+    'str': {n: {f'key{i}': f'value{i}' for i in range(n)} for n in LENS},
 }
-SETITEM_REPLACE_RESULTS_BY_LEN: dict[int, dict[int, int]] = {
-    n: INT_DICTS_BY_LEN[n] | dict(SETITEM_REPLACE_ITEMS_BY_LEN[n]) for n in LENS
-}
+BIDICTS = {kind: {n: bidict.bidict(d) for n, d in by_len.items()} for kind, by_len in DICTS.items()}
+LOOKUP_ITEMS = {kind: {n: next(iter(d.items())) for n, d in by_len.items()} for kind, by_len in DICTS.items()}
+INT_BIDICTS: dict[int, bidict.bidict[int, int]] = BIDICTS['int']
+ORDERED_BIDICTS = {n: bidict.OrderedBidict(d) for n, d in INT_DICTS.items()}
+BIDICTS_BY_TYPE: dict[str, dict[int, t.Any]] = {'bi': INT_BIDICTS, 'orderedbi': ORDERED_BIDICTS}
 
-#: New keys paired with contained values: value duplication, collapsing an item each time.
-FORCEPUT_ITEMS_BY_LEN: dict[int, list[tuple[int, int]]] = {
-    n: [(-i, i - 1) for i in range(1, scaled_writes(n) + 1)] for n in LENS
-}
-FORCEPUT_RESULTS_BY_LEN: dict[int, dict[int, int]] = {
-    n: {k: v for k, v in INT_DICTS_BY_LEN[n].items() if k >= scaled_writes(n)} | dict(FORCEPUT_ITEMS_BY_LEN[n])
-    for n in LENS
-}
+DUPVAL_EARLY = {n: dict([(0, 0), (1, 0), *((i, i) for i in range(2, n))]) for n in LENS}
+DUPVAL_LATE = {n: {**INT_DICTS[n], n - 1: 0} for n in LENS}
 
-POP_KEYS_BY_LEN: dict[int, list[int]] = {n: [n - i for i in range(1, scaled_writes(n) + 1)] for n in LENS}
-POP_RESULTS_BY_LEN: dict[int, dict[int, int]] = {
-    n: {k: v for k, v in INT_DICTS_BY_LEN[n].items() if k not in set(POP_KEYS_BY_LEN[n])} for n in LENS
-}
 
-#: The first keys, whose items move_to_end() moves from the front of an OrderedBidict to the end.
-MOVE_KEYS_BY_LEN: dict[int, list[int]] = {n: list(range(scaled_writes(n))) for n in LENS}
+def _workload(make: t.Callable[[int, dict[int, int], range], tuple[t.Any, dict[int, int]]]) -> dict[int, t.Any]:
+    """What a write benchmark passes its timed call after the bidict, and the items it must leave, by length."""
+    return {n: make(n, d, range(1, scaled_writes(n) + 1)) for n, d in INT_DICTS.items()}
 
-PARTIAL_OVERLAP_UPDATES_BY_LEN: dict[int, dict[int, int]] = {
-    n: {i: i for i in range(n // 2, n + (n // 2))} for n in LENS
-}
-PARTIAL_OVERLAP_RESULTS_BY_LEN: dict[int, dict[int, int]] = {
-    n: (INT_DICTS_BY_LEN[n] | PARTIAL_OVERLAP_UPDATES_BY_LEN[n]) for n in LENS
-}
 
-#: New items, one more than the bidict contains.
-LARGER_UPDATES_BY_LEN: dict[int, dict[int, int]] = {n: {-i: -i for i in range(1, n + 2)} for n in LENS}
-LARGER_UPDATE_RESULTS_BY_LEN: dict[int, dict[int, int]] = {
-    n: INT_DICTS_BY_LEN[n] | LARGER_UPDATES_BY_LEN[n] for n in LENS
-}
+def _without(d: dict[int, int], keys: list[int]) -> dict[int, int]:
+    return {k: v for k, v in d.items() if k not in set(keys)}
 
-# Failing updates. Every item before the failing one is new, so it gets written and must then
-# be rolled back. (Unlike INT_DICTS_BY_LEN_DUPVAL_*, whose items before the failing one are all
-# already contained, and so would not be written.) The failing item's value is already contained.
 
-#: Writes one item, then fails.
-FAILING_UPDATES_EARLY_BY_LEN: dict[int, dict[int, int]] = {
-    n: dict([(-1, -1), (-2, 0), *((-i, -i) for i in range(3, n + 1))]) for n in LENS
-}
-#: Writes all but the last item, then fails.
-FAILING_UPDATES_LATE_BY_LEN: dict[int, dict[int, int]] = {n: {-i: -i for i in range(1, n)} | {-n: 0} for n in LENS}
-
-BIDICT_AND_DICT_LAST_TWO_ITEMS_DIFFERENT_ORDER: dict[int, tuple[bidict.bidict[int, int], dict[int, int]]] = {}
-ORDERED_BIDICT_AND_DICT_LAST_TWO_ITEMS_DIFFERENT_ORDER: dict[
-    int, tuple[bidict.OrderedBidict[int, int], dict[int, int]]
-] = {}
-for _i in LENS:
-    _bi = INT_BIDICTS_BY_LEN[_i]
-    _d = dict(_bi)
-    _last, _secondlast = _d.popitem(), _d.popitem()
-    _d[_last[0]] = _last[1]  # new second-last
-    _d[_secondlast[0]] = _secondlast[1]  # new last
-    BIDICT_AND_DICT_LAST_TWO_ITEMS_DIFFERENT_ORDER[_i] = (_bi, _d)
-    ORDERED_BIDICT_AND_DICT_LAST_TWO_ITEMS_DIFFERENT_ORDER[_i] = (
-        bidict.OrderedBidict(_bi),
-        _d,
+SETITEM_NEW = _workload(lambda n, d, writes: (items := [(-i, -i) for i in writes], d | dict(items)))
+#: Key duplication.
+SETITEM_REPLACE = _workload(lambda n, d, writes: (items := [(n - i, -i) for i in writes], d | dict(items)))
+#: Value duplication, each write replacing a contained item.
+FORCEPUT = _workload(
+    lambda n, d, writes: (
+        items := [(-i, i - 1) for i in writes],
+        {k: v for k, v in d.items() if k >= len(writes)} | dict(items),
     )
+)
+POP = _workload(lambda n, d, writes: (keys := [n - i for i in writes], _without(d, keys)))
+#: popitem() removes the last item added, so the same keys as POP.
+POPITEM = _workload(lambda n, d, writes: (len(writes), POP[n][1]))
+#: The first keys, whose items move_to_end() moves from the front.
+MOVE = _workload(lambda n, d, writes: ([i - 1 for i in writes], d))
+UPDATE_PARTIAL_OVERLAP = _workload(
+    lambda n, d, writes: (other := {i: i for i in range(n // 2, n + n // 2)}, d | other)
+)
+#: New items, one more than the bidict contains.
+UPDATE_LARGER = _workload(lambda n, d, writes: (other := {-i: -i for i in range(1, n + 2)}, d | other))
+# Failing updates, whose failing item's value is already contained. Every item before it is new,
+# so it gets written, and must then be rolled back.
+FAILING_UPDATE_EARLY = _workload(
+    lambda n, d, writes: (dict([(-1, -1), (-2, 0), *((-i, -i) for i in range(3, n + 1))]), d)
+)
+FAILING_UPDATE_LATE = _workload(lambda n, d, writes: ({-i: -i for i in range(1, n)} | {-n: 0}, d))
+
+
+def _last_two_swapped(d: dict[int, int]) -> dict[int, int]:
+    *items, secondlast, last = d.items()
+    return dict([*items, last, secondlast])
+
+
+SWAPPED_DICTS = {n: _last_two_swapped(d) for n, d in INT_DICTS.items()}
 
 
 def _setitem(bi: bidict.MutableBidict[int, int], items: list[tuple[int, int]], _expected: dict[int, int]) -> None:
@@ -232,322 +156,155 @@ def _assert_mapping_matches(*args: t.Any) -> None:
     assert dict(args[0]) == args[-1]
 
 
-def _setup_setitem_new(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((INT_BIDICTS_BY_LEN[n].copy(), SETITEM_NEW_ITEMS_BY_LEN[n], SETITEM_NEW_RESULTS_BY_LEN[n]), {})
+def _setup(workload: dict[int, t.Any], n: int, bidicts: dict[int, t.Any] = INT_BIDICTS, inverse: bool = False) -> Setup:
+    bi = bidicts[n].copy()
+    # Each int maps to itself, so the inverse has the same items.
+    return (bi.inverse if inverse else bi, *workload[n]), {}
 
 
-def _setup_setitem_replace_existing_key(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((INT_BIDICTS_BY_LEN[n].copy(), SETITEM_REPLACE_ITEMS_BY_LEN[n], SETITEM_REPLACE_RESULTS_BY_LEN[n]), {})
+def _setup_update_partial_overlap(n: int) -> Setup:
+    return _setup(UPDATE_PARTIAL_OVERLAP, n)
 
 
-def _setup_forceput_existing_value(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((INT_BIDICTS_BY_LEN[n].copy(), FORCEPUT_ITEMS_BY_LEN[n], FORCEPUT_RESULTS_BY_LEN[n]), {})
+def _setup_update_larger(n: int) -> Setup:
+    return _setup(UPDATE_LARGER, n)
 
 
-def _setup_pop(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((INT_BIDICTS_BY_LEN[n].copy(), POP_KEYS_BY_LEN[n], POP_RESULTS_BY_LEN[n]), {})
+def _setup_failing_update_early(n: int) -> Setup:
+    return _setup(FAILING_UPDATE_EARLY, n)
 
 
-def _setup_popitem(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    # popitem() removes the last item added, so it removes the same keys as POP_KEYS_BY_LEN[n].
-    return ((INT_BIDICTS_BY_LEN[n].copy(), len(POP_KEYS_BY_LEN[n]), POP_RESULTS_BY_LEN[n]), {})
+def _setup_failing_update_late(n: int) -> Setup:
+    return _setup(FAILING_UPDATE_LATE, n)
 
 
-# Each int in INT_DICTS_BY_LEN[n] maps to itself, so its inverse has the same keys, and the same results.
-def _setup_inverse_pop(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((INT_BIDICTS_BY_LEN[n].copy().inverse, POP_KEYS_BY_LEN[n], POP_RESULTS_BY_LEN[n]), {})
+def _bench_write(benchmark: t.Any, write: t.Any, setup: t.Callable[..., Setup], *args: t.Any, **kw: t.Any) -> None:
+    benchmark.pedantic(write, setup=lambda: setup(*args, **kw), teardown=_assert_mapping_matches, rounds=ROUNDS)
 
 
-def _setup_inverse_popitem(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((INT_BIDICTS_BY_LEN[n].copy().inverse, len(POP_KEYS_BY_LEN[n]), POP_RESULTS_BY_LEN[n]), {})
+def _bench_failing_init(benchmark: t.Any, other: dict[int, int], n: int) -> None:
+    def failing_init() -> None:
+        with pytest.raises(bidict.DuplicationError):
+            bidict.bidict(other)
 
-
-def _setup_orderedbi_setitem_replace_existing_key(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((ORDERED_BIDICTS_BY_LEN[n].copy(), SETITEM_REPLACE_ITEMS_BY_LEN[n], SETITEM_REPLACE_RESULTS_BY_LEN[n]), {})
-
-
-def _setup_orderedbi_pop(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((ORDERED_BIDICTS_BY_LEN[n].copy(), POP_KEYS_BY_LEN[n], POP_RESULTS_BY_LEN[n]), {})
-
-
-def _setup_orderedbi_popitem(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((ORDERED_BIDICTS_BY_LEN[n].copy(), len(POP_KEYS_BY_LEN[n]), POP_RESULTS_BY_LEN[n]), {})
-
-
-def _setup_orderedbi_move_to_end(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((ORDERED_BIDICTS_BY_LEN[n].copy(), MOVE_KEYS_BY_LEN[n], INT_DICTS_BY_LEN[n]), {})
-
-
-def _setup_update_partial_overlap(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return (
-        (
-            INT_BIDICTS_BY_LEN[n].copy(),
-            PARTIAL_OVERLAP_UPDATES_BY_LEN[n],
-            PARTIAL_OVERLAP_RESULTS_BY_LEN[n],
-        ),
-        {},
-    )
-
-
-def _setup_update_larger(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return ((INT_BIDICTS_BY_LEN[n].copy(), LARGER_UPDATES_BY_LEN[n], LARGER_UPDATE_RESULTS_BY_LEN[n]), {})
-
-
-def _setup_failing_update_early(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return (
-        (
-            INT_BIDICTS_BY_LEN[n].copy(),
-            FAILING_UPDATES_EARLY_BY_LEN[n],
-            INT_DICTS_BY_LEN[n],
-        ),
-        {},
-    )
-
-
-def _setup_failing_update_late(n: int) -> tuple[tuple[t.Any, ...], dict[str, t.Any]]:
-    return (
-        (
-            INT_BIDICTS_BY_LEN[n].copy(),
-            FAILING_UPDATES_LATE_BY_LEN[n],
-            INT_DICTS_BY_LEN[n],
-        ),
-        {},
-    )
+    benchmark.pedantic(failing_init, rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('kind', DATASET_NAMES)
 @pytest.mark.parametrize('n', LENS)
 def test_bi_init_from_dict(kind: str, n: int, benchmark: t.Any) -> None:
-    """Benchmark initializing a new bidict from a dict."""
-    other = DICTS_BY_KIND_AND_LEN[kind][n]
-    benchmark.pedantic(bidict.bidict, args=(other,), rounds=ROUNDS, iterations=scaled_iterations(n))
+    benchmark.pedantic(bidict.bidict, args=(DICTS[kind][n],), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_init_from_bi(n: int, benchmark: t.Any) -> None:
-    """Benchmark initializing a bidict from another bidict."""
-    other = INT_BIDICTS_BY_LEN[n]
-    benchmark.pedantic(bidict.bidict, args=(other,), rounds=ROUNDS, iterations=scaled_iterations(n))
+    benchmark.pedantic(bidict.bidict, args=(INT_BIDICTS[n],), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_init_fail_early_dupval(n: int, benchmark: t.Any) -> None:
-    """Benchmark failing initialization when a duplicate value appears near the start."""
-    other = INT_DICTS_BY_LEN_DUPVAL_EARLY[n]
-
-    def failing_init() -> None:
-        with pytest.raises(bidict.DuplicationError):
-            bidict.bidict(other)
-
-    benchmark.pedantic(failing_init, rounds=ROUNDS, iterations=scaled_iterations(n))
+    _bench_failing_init(benchmark, DUPVAL_EARLY[n], n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_init_fail_late_dupval(n: int, benchmark: t.Any) -> None:
-    """Benchmark failing initialization when a duplicate value appears at the end."""
-    other = INT_DICTS_BY_LEN_DUPVAL_LATE[n]
-
-    def failing_init() -> None:
-        with pytest.raises(bidict.DuplicationError):
-            bidict.bidict(other)
-
-    benchmark.pedantic(failing_init, rounds=ROUNDS, iterations=scaled_iterations(n))
+    _bench_failing_init(benchmark, DUPVAL_LATE[n], n)
 
 
 @pytest.mark.parametrize('kind', DATASET_NAMES)
 @pytest.mark.parametrize('n', LENS)
 def test_bi_getitem_present(kind: str, n: int, benchmark: t.Any) -> None:
-    """Benchmark forward lookup of an existing key."""
-    bi = BIDICTS_BY_KIND_AND_LEN[kind][n]
-    key, val = LOOKUP_ITEMS_BY_KIND_AND_LEN[kind][n]
-    result = benchmark.pedantic(bi.__getitem__, args=(key,), rounds=ROUNDS, iterations=CHEAP_ITERATIONS)
-    assert result == val
+    key, val = LOOKUP_ITEMS[kind][n]
+    getitem = BIDICTS[kind][n].__getitem__
+    assert benchmark.pedantic(getitem, args=(key,), rounds=ROUNDS, iterations=CHEAP_ITERATIONS) == val
 
 
 @pytest.mark.parametrize('kind', DATASET_NAMES)
 @pytest.mark.parametrize('n', LENS)
 def test_bi_inverse_getitem_present(kind: str, n: int, benchmark: t.Any) -> None:
-    """Benchmark inverse lookup of an existing value."""
-    bi = BIDICTS_BY_KIND_AND_LEN[kind][n]
-    key, val = LOOKUP_ITEMS_BY_KIND_AND_LEN[kind][n]
-    result = benchmark.pedantic(bi.inverse.__getitem__, args=(val,), rounds=ROUNDS, iterations=CHEAP_ITERATIONS)
-    assert result == key
+    key, val = LOOKUP_ITEMS[kind][n]
+    getitem = BIDICTS[kind][n].inverse.__getitem__
+    assert benchmark.pedantic(getitem, args=(val,), rounds=ROUNDS, iterations=CHEAP_ITERATIONS) == key
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_setitem_new_item(n: int, benchmark: t.Any) -> None:
-    """Benchmark inserting new items into an existing bidict."""
-    benchmark.pedantic(
-        _setitem,
-        setup=lambda n=n: _setup_setitem_new(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _setitem, _setup, SETITEM_NEW, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_setitem_replace_existing_key(n: int, benchmark: t.Any) -> None:
-    """Benchmark replacing the values of existing keys with new unique values."""
-    benchmark.pedantic(
-        _setitem,
-        setup=lambda n=n: _setup_setitem_replace_existing_key(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _setitem, _setup, SETITEM_REPLACE, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_forceput_existing_value(n: int, benchmark: t.Any) -> None:
-    """Benchmark forceput when each provided value is already associated with another key."""
-    benchmark.pedantic(
-        _forceput,
-        setup=lambda n=n: _setup_forceput_existing_value(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _forceput, _setup, FORCEPUT, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_pop_existing_key(n: int, benchmark: t.Any) -> None:
-    """Benchmark popping existing keys."""
-    benchmark.pedantic(
-        _pop,
-        setup=lambda n=n: _setup_pop(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _pop, _setup, POP, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_del_existing_key(n: int, benchmark: t.Any) -> None:
-    """Benchmark deleting existing keys."""
-    benchmark.pedantic(
-        _del,
-        setup=lambda n=n: _setup_pop(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _del, _setup, POP, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_popitem(n: int, benchmark: t.Any) -> None:
-    """Benchmark popping items."""
-    benchmark.pedantic(
-        _popitem,
-        setup=lambda n=n: _setup_popitem(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _popitem, _setup, POPITEM, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_inverse_pop_existing_key(n: int, benchmark: t.Any) -> None:
-    """Benchmark popping existing keys through the inverse."""
-    benchmark.pedantic(
-        _pop,
-        setup=lambda n=n: _setup_inverse_pop(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _pop, _setup, POP, n, inverse=True)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_inverse_popitem(n: int, benchmark: t.Any) -> None:
-    """Benchmark popping items through the inverse."""
-    benchmark.pedantic(
-        _popitem,
-        setup=lambda n=n: _setup_inverse_popitem(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _popitem, _setup, POPITEM, n, inverse=True)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_orderedbi_setitem_replace_existing_key(n: int, benchmark: t.Any) -> None:
-    """Benchmark replacing the values of an OrderedBidict's existing keys with new unique values."""
-    benchmark.pedantic(
-        _setitem,
-        setup=lambda n=n: _setup_orderedbi_setitem_replace_existing_key(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _setitem, _setup, SETITEM_REPLACE, n, ORDERED_BIDICTS)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_orderedbi_pop_existing_key(n: int, benchmark: t.Any) -> None:
-    """Benchmark popping an OrderedBidict's existing keys."""
-    benchmark.pedantic(
-        _pop,
-        setup=lambda n=n: _setup_orderedbi_pop(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _pop, _setup, POP, n, ORDERED_BIDICTS)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_orderedbi_popitem(n: int, benchmark: t.Any) -> None:
-    """Benchmark popping an OrderedBidict's items."""
-    benchmark.pedantic(
-        _popitem,
-        setup=lambda n=n: _setup_orderedbi_popitem(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _popitem, _setup, POPITEM, n, ORDERED_BIDICTS)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_orderedbi_move_to_end(n: int, benchmark: t.Any) -> None:
-    """Benchmark moving an OrderedBidict's first items to the end."""
-    benchmark.pedantic(
-        _move_to_end,
-        setup=lambda n=n: _setup_orderedbi_move_to_end(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _move_to_end, _setup, MOVE, n, ORDERED_BIDICTS)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_update_partial_overlap(n: int, benchmark: t.Any) -> None:
-    """Benchmark updating from a mapping with a mix of overlapping and new items."""
-    benchmark.pedantic(
-        _update,
-        setup=lambda n=n: _setup_update_partial_overlap(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _update, _setup_update_partial_overlap, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_update_larger(n: int, benchmark: t.Any) -> None:
-    """Benchmark updating from a mapping of more new items than the bidict contains."""
-    benchmark.pedantic(
-        _update,
-        setup=lambda n=n: _setup_update_larger(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _update, _setup_update_larger, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_update_fail_early_dupval(n: int, benchmark: t.Any) -> None:
-    """Benchmark a bulk update that fails near the start and rolls back."""
-    benchmark.pedantic(
-        _failing_update,
-        setup=lambda n=n: _setup_failing_update_early(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _failing_update, _setup_failing_update_early, n)
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_update_fail_late_dupval(n: int, benchmark: t.Any) -> None:
-    """Benchmark a bulk update that fails at the end and rolls back."""
-    benchmark.pedantic(
-        _failing_update,
-        setup=lambda n=n: _setup_failing_update_late(n),
-        teardown=_assert_mapping_matches,
-        rounds=ROUNDS,
-    )
+    _bench_write(benchmark, _failing_update, _setup_failing_update_late, n)
 
 
 @pytest.mark.parametrize(
@@ -561,11 +318,10 @@ def test_bi_update_fail_late_dupval(n: int, benchmark: t.Any) -> None:
 )
 @pytest.mark.parametrize('n', LENS)
 def test_update_workloads_take_intended_path(setup: t.Any, n: int, monkeypatch: t.Any) -> None:
-    """Not a benchmark: check that each update benchmark above exercises the path it is meant to.
+    """Not a benchmark: check that each update benchmark above writes items in place, recording their unwrites.
 
     Its data alone doesn't show this: items already contained are never written, so a failing
-    update made only of those has nothing to roll back. Each must write items in place,
-    recording the unwrites that would roll it back.
+    update made only of those has nothing to roll back.
     """
     (bi, other, _expected), _ = setup(n)
     unwrites_per_write: list[t.Any] = []
@@ -582,119 +338,90 @@ def test_update_workloads_take_intended_path(setup: t.Any, n: int, monkeypatch: 
     assert all(unwrites is not None for unwrites in unwrites_per_write)
 
 
+# The iterators and reversed views below are built inside the timed callable: one passed via args
+# would already be exhausted by the second of the repeated calls.
 @pytest.mark.parametrize('n', LENS)
 def test_bi_iter(n: int, benchmark: t.Any) -> None:
-    """Benchmark iterating over a bidict."""
-    bi = INT_BIDICTS_BY_LEN[n]
-    # Build the iterator inside the timed callable: one pre-built and passed via args
-    # would already be exhausted by the second of the repeated calls below.
+    bi = INT_BIDICTS[n]
     benchmark.pedantic(lambda: consume(iter(bi)), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_orderedbi_iter(n: int, benchmark: t.Any) -> None:
-    """Benchmark iterating over an OrderedBidict."""
-    ob = ORDERED_BIDICTS_BY_LEN[n]
-    # Build the iterator inside the timed callable: one pre-built and passed via args
-    # would already be exhausted by the second of the repeated calls below.
+    ob = ORDERED_BIDICTS[n]
     benchmark.pedantic(lambda: consume(iter(ob)), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_bi_equals_with_equal_dict(n: int, benchmark: t.Any) -> None:
-    """Benchmark bidict.__eq__ with an equivalent dict."""
-    bi, d = BIDICT_AND_DICT_LAST_TWO_ITEMS_DIFFERENT_ORDER[n]
-    result = benchmark.pedantic(bi.__eq__, args=(d,), rounds=ROUNDS, iterations=scaled_iterations(n))
-    assert result
+    equals = INT_BIDICTS[n].__eq__
+    assert benchmark.pedantic(equals, args=(SWAPPED_DICTS[n],), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_orderedbi_items_equals_with_equal_dict_items(n: int, benchmark: t.Any) -> None:
-    """Benchmark OrderedBidict.items().__eq__ with equivalent dict_items."""
-    ob, d = ORDERED_BIDICT_AND_DICT_LAST_TWO_ITEMS_DIFFERENT_ORDER[n]
-    result = benchmark.pedantic(ob.items().__eq__, args=(d.items(),), rounds=ROUNDS, iterations=scaled_iterations(n))
-    assert result
+    equals = ORDERED_BIDICTS[n].items().__eq__
+    items = SWAPPED_DICTS[n].items()
+    assert benchmark.pedantic(equals, args=(items,), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
-#: A bidict and an OrderedBidict of each length, for the view benchmarks below.
-BIDICTS_BY_TYPE_AND_LEN: dict[str, Mapping[int, bidict.BidictBase[int, int]]] = {
-    'bi': INT_BIDICTS_BY_LEN,
-    'orderedbi': ORDERED_BIDICTS_BY_LEN,
-}
-
-#: The views that bidict implements itself, rather than passing through its backing dict's own:
-#: a bidict's values(), and each of an OrderedBidict's views.
+#: The views that bidict implements itself, rather than passing through its backing dict's own.
 IMPLEMENTED_VIEWS = ('bi-values', 'orderedbi-keys', 'orderedbi-values', 'orderedbi-items')
 
 
 def _view(name: str, n: int) -> t.Any:
     bi_type, viewname = name.split('-')
-    return getattr(BIDICTS_BY_TYPE_AND_LEN[bi_type][n], viewname)()
+    return getattr(BIDICTS_BY_TYPE[bi_type][n], viewname)()
 
 
 @pytest.mark.parametrize('viewname', ['keys', 'values', 'items'])
-@pytest.mark.parametrize('bi_type', BIDICTS_BY_TYPE_AND_LEN)
+@pytest.mark.parametrize('bi_type', BIDICTS_BY_TYPE)
 def test_view(bi_type: str, viewname: str, benchmark: t.Any) -> None:
-    """Benchmark creating a view."""
-    make_view = getattr(BIDICTS_BY_TYPE_AND_LEN[bi_type][1_000], viewname)
+    make_view = getattr(BIDICTS_BY_TYPE[bi_type][1_000], viewname)
     benchmark.pedantic(make_view, rounds=ROUNDS, iterations=CHEAP_ITERATIONS)
 
 
-#: Views held across calls, as when a caller keeps one to query repeatedly, so that the
-#: benchmarks below measure the query rather than creating the view.
+#: Held across calls, so that the benchmarks below measure the query rather than creating the view.
 HELD_VIEWS: dict[str, t.Any] = {name: _view(name, 1_000) for name in IMPLEMENTED_VIEWS}
-#: A contained element of each held view. (INT_DICTS_BY_LEN maps each int to itself.)
+#: A contained element of each held view.
 HELD_VIEW_ELEMENTS: dict[str, t.Any] = {name: (0, 0) if name.endswith('items') else 0 for name in IMPLEMENTED_VIEWS}
 
 
 @pytest.mark.parametrize('name', IMPLEMENTED_VIEWS)
 def test_view_contains(name: str, benchmark: t.Any) -> None:
-    """Benchmark a membership test on a held view."""
-    result = benchmark.pedantic(
-        operator.contains, args=(HELD_VIEWS[name], HELD_VIEW_ELEMENTS[name]), rounds=ROUNDS, iterations=CHEAP_ITERATIONS
-    )
-    assert result
+    args = (HELD_VIEWS[name], HELD_VIEW_ELEMENTS[name])
+    assert benchmark.pedantic(operator.contains, args=args, rounds=ROUNDS, iterations=CHEAP_ITERATIONS)
 
 
 @pytest.mark.parametrize('name', IMPLEMENTED_VIEWS)
 def test_view_len(name: str, benchmark: t.Any) -> None:
-    """Benchmark len() of a held view."""
-    result = benchmark.pedantic(len, args=(HELD_VIEWS[name],), rounds=ROUNDS, iterations=CHEAP_ITERATIONS)
-    assert result == 1_000
+    assert benchmark.pedantic(len, args=(HELD_VIEWS[name],), rounds=ROUNDS, iterations=CHEAP_ITERATIONS) == 1_000
 
 
 @pytest.mark.parametrize('n', LENS)
 @pytest.mark.parametrize('name', IMPLEMENTED_VIEWS)
 def test_reversed_view(name: str, n: int, benchmark: t.Any) -> None:
-    """Benchmark iterating over a view in reverse."""
     view = _view(name, n)
-    # Build the iterator inside the timed callable, as test_bi_iter does.
     benchmark.pedantic(lambda: consume(reversed(view)), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
-@pytest.mark.parametrize('bi_type', BIDICTS_BY_TYPE_AND_LEN)
+@pytest.mark.parametrize('bi_type', BIDICTS_BY_TYPE)
 def test_repr(bi_type: str, n: int, benchmark: t.Any) -> None:
-    """Benchmark repr() of a bidict."""
-    benchmark.pedantic(repr, args=(BIDICTS_BY_TYPE_AND_LEN[bi_type][n],), rounds=ROUNDS, iterations=scaled_iterations(n))
+    benchmark.pedantic(repr, args=(BIDICTS_BY_TYPE[bi_type][n],), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_copy(n: int, benchmark: t.Any) -> None:
-    """Benchmark creating a copy of a bidict."""
-    bi = INT_BIDICTS_BY_LEN[n]
-    benchmark.pedantic(bi.copy, rounds=ROUNDS, iterations=scaled_iterations(n))
+    benchmark.pedantic(INT_BIDICTS[n].copy, rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_pickle(n: int, benchmark: t.Any) -> None:
-    """Benchmark pickling a bidict."""
-    bi = INT_BIDICTS_BY_LEN[n]
-    benchmark.pedantic(pickle.dumps, args=(bi,), rounds=ROUNDS, iterations=scaled_iterations(n))
+    benchmark.pedantic(pickle.dumps, args=(INT_BIDICTS[n],), rounds=ROUNDS, iterations=scaled_iterations(n))
 
 
 @pytest.mark.parametrize('n', LENS)
 def test_unpickle(n: int, benchmark: t.Any) -> None:
-    """Benchmark unpickling a bidict."""
-    bp = pickle.dumps(INT_BIDICTS_BY_LEN[n])
+    bp = pickle.dumps(INT_BIDICTS[n])
     benchmark.pedantic(pickle.loads, args=(bp,), rounds=ROUNDS, iterations=scaled_iterations(n))

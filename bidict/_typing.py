@@ -4,9 +4,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-
-"""Provide typing-related objects."""
-
 from __future__ import annotations
 
 import sys
@@ -25,23 +22,17 @@ else:
 KT = t.TypeVar('KT')
 VT = t.TypeVar('VT')
 VT_co = t.TypeVar('VT_co', covariant=True)
+DT = t.TypeVar('DT')
 MissingT = Enum('MissingT', {'MISSING': 'MISSING'})
 MISSING: t.Final[t.Literal[MissingT.MISSING]] = MissingT.MISSING
-OKT: t.TypeAlias = KT | MissingT  #: optional key type
-OVT: t.TypeAlias = VT | MissingT  #: optional value type
-DT = t.TypeVar('DT')  #: for default arguments
-ODT: t.TypeAlias = DT | MissingT  #: optional default arg type
+ODT: t.TypeAlias = DT | MissingT
 
 Items: t.TypeAlias = Iterable[tuple[KT, VT]]
 ItemsIter: t.TypeAlias = Iterator[tuple[KT, VT]]
 
 
 class Maplike(t.Protocol[KT, VT_co]):
-    """Like typeshed's SupportsKeysAndGetItem.
-
-    Only for static typing. At runtime, check hasattr(arg, 'keys') instead, as dict() does (see iteritems).
-    """
-
+    # Static typing only: at runtime, iteritems() checks hasattr(arg, 'keys'), as dict() does.
     def keys(self) -> Iterable[KT]: ...
     def __getitem__(self, key: KT, /) -> VT_co: ...
 

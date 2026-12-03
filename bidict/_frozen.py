@@ -4,15 +4,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-
-#                             * Code review nav *
-#                        (see comments in __init__.py)
-# ============================================================================
-# ← Prev: _base.py            Current: _frozen.py           Next: _bidict.py →
-# ============================================================================
-
-"""Provide :class:`frozenbidict`, an immutable, hashable bidirectional mapping type."""
-
 from __future__ import annotations
 
 import typing as t
@@ -25,10 +16,6 @@ from ._typing import override
 
 
 class frozenbidict(BidictBase[KT, VT]):
-    """Immutable, hashable bidict type."""
-
-    _hash: int
-
     if t.TYPE_CHECKING:
 
         @property
@@ -41,15 +28,7 @@ class frozenbidict(BidictBase[KT, VT]):
 
     @override
     def __hash__(self) -> int:
-        """The hash of this bidict as determined by its items."""
         if getattr(self, '_hash', None) is None:
-            # The following is like hash(frozenset(self.items()))
-            # but more memory efficient. See also: https://bugs.python.org/issue46684
-            self._hash = ItemsView(self)._hash()
+            # Same as hash(frozenset(self.items())), without building the frozenset.
+            self._hash: int = ItemsView(self)._hash()
         return self._hash
-
-
-#                             * Code review nav *
-# ============================================================================
-# ← Prev: _base.py            Current: _frozen.py           Next: _bidict.py →
-# ============================================================================
