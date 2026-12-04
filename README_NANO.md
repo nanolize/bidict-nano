@@ -1,14 +1,14 @@
 # bidict-nano
 
-[![nanolized by nanolize](https://img.shields.io/badge/nanolized_by-nanolize-76B900?style=flat&labelColor=050607)](https://nanolize.github.io/nanolize-project-page/)
+[![nanolized by nanolize](https://img.shields.io/badge/nanolized_by-nanolize-76B900?style=flat&labelColor=050607)](https://nvlabs.github.io/nanolize/)
 [![Upstream](https://img.shields.io/badge/upstream-jab%2Fbidict%40299fedc8-050607?style=flat&labelColor=16181B)](https://github.com/jab/bidict/tree/299fedc89f1d70d5d41cf7922564b376d3e2d435)
 [![Rewritten Tokens](https://img.shields.io/badge/rewritten_tokens-%E2%88%9251.7%25-76B900?style=flat&labelColor=050607)](#2-size--scope-breakdown)
 [![Behavior Checks](https://img.shields.io/badge/behavior_checks-53%2F53_pass-76B900?style=flat&labelColor=050607)](#3-verification--benchmarks)
 [![License](https://img.shields.io/badge/license-MPL--2.0-4C7614?style=flat&labelColor=050607)](LICENSE)
 
-A [*nanolize*](https://nanolize.github.io/nanolize-project-page/) rewrite of [`jab/bidict`](https://github.com/jab/bidict/tree/299fedc89f1d70d5d41cf7922564b376d3e2d435) at commit `299fedc8` — **51.7% fewer tokens** excluding upstream's `uv.lock` (`57,009 → 27,524`, `−36.8%` code lines), keeping all **18 / 18 capabilities** and passing all **53 / 53 frozen behavior checks** (`1,208` test cases) and **2 / 2 installation checks**.
+A [*nanolize*](https://nvlabs.github.io/nanolize/) rewrite of [`jab/bidict`](https://github.com/jab/bidict/tree/299fedc89f1d70d5d41cf7922564b376d3e2d435) at commit `299fedc8` — **51.7% fewer tokens** excluding upstream's `uv.lock` (`57,009 → 27,524`, `−36.8%` code lines), keeping all **18 / 18 capabilities** and passing all **53 / 53 frozen behavior checks** (`1,208` test cases) and **2 / 2 installation checks**.
 
-> The original upstream README is preserved in [`README.rst`](README.rst). To inspect the exact rewrite diff against the upstream snapshot, run `git diff HEAD~1 HEAD`.
+> The original upstream README is preserved in [`README.rst`](README.rst). To inspect the exact rewrite diff against the upstream snapshot, run `git diff 2ad3ac57 94616b52` (the upstream snapshot and the rewrite, the first two commits of this repository).
 
 ---
 
@@ -28,6 +28,7 @@ A [*nanolize*](https://nanolize.github.io/nanolize-project-page/) rewrite of [`j
 | **Installation Checks** | **2 / 2 passed** (build, install, import) |
 | **Performance Criteria** | Not measured (`performance=off`) |
 | **Run Status** | `completed_with_gaps` (see [Section 4](#4-verification-scope--known-gaps)) |
+| **Run Cost & Wall Time** | `$80.15` · `42min` |
 | **Harness & Agent** | *nanolize* (`main@e79de5dd`, v0.8.0) · Claude Fable 5.2 (`effort=high`, `scope=all`, `unattended=on`, `pair=on`, `parallel=on`, `untested=rewrite`) · `2026-12-02` |
 
 ---
@@ -54,6 +55,7 @@ Measured across source and configuration files (excluding tests; tiktoken `cl100
 | **Installation checks** | **2 / 2 pass** | Package builds, installs, and imports `bidict` cleanly |
 | **Performance criteria** | Not measured | `performance=off` for the 2026-12-02 benchmark batch |
 | **Upstream unverified test replay** | **20 / 20 pass** | All `20` tests that left acceptance at conversion passed on post-delivery replay (`0` regressions) |
+| **Run cost & wall time** | `$80.15` · `42min` | End-to-end *nanolize* rewrite run (queueing not counted) |
 
 ---
 
@@ -119,15 +121,15 @@ python -m pytest tests
 - **Rewritten package**: All `14` source files rewritten cleanly (`3,172 → 2,006` lines, `−36.8%`; `57,009 → 27,524` tokens excl. `uv.lock`, `−51.7%`) while preserving all public bidict classes and exception/duplication policies.
 - **Non-functional repo files trimmed**: `.github/`, `.pre-commit-config.yaml`, `uv.lock`, `CHANGELOG.rst`, `CONTRIBUTING.rst`, `CODE_OF_CONDUCT.*`, `SECURITY.rst`, `flake.nix`, and CI/editor configs were removed during nanolization.
 - **Preserved documentation**: Upstream [`README.rst`](README.rst) is kept at the repository root with a top notice linking here (with `CHANGELOG.rst` and `CONTRIBUTING.rst` links pointed at commit `299fedc8`), and [`LICENSE`](LICENSE) is preserved verbatim.
-- **Inspecting exact changes**: Commit 1 (`HEAD~1`) is the unmodified upstream snapshot at `299fedc8`; Commit 2 (`HEAD`) applies the nanolized rewrite and documentation.
+- **Inspecting exact changes**: Commit 1 (`2ad3ac57`) is the unmodified upstream snapshot at `299fedc8`; Commit 2 (`94616b52`) applies the nanolized rewrite and documentation. Later commits change this document only.
 
 ---
 
 ## 7. About *nanolize*, License & Citation
 
-[*nanolize*](https://nanolize.github.io/nanolize-project-page/) rewrites a repository from scratch into a nano one — cutting code tokens while preserving selected behaviors under frozen verification.
+[*nanolize*](https://nvlabs.github.io/nanolize/) rewrites a repository from scratch into a nano one — cutting code tokens while preserving selected behaviors under frozen verification.
 
-- **Project Page**: [nanolize.github.io/nanolize-project-page/](https://nanolize.github.io/nanolize-project-page/)
+- **Project Page**: [nvlabs.github.io/nanolize/](https://nvlabs.github.io/nanolize/)
 - **Documentation**: [ggeeyyi.github.io/nanolize-docs/](https://ggeeyyi.github.io/nanolize-docs/)
 - **Organization**: [github.com/nanolize](https://github.com/nanolize)
 

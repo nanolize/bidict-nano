@@ -5,7 +5,7 @@
 
 .. important::
 
-   This repository is a `nanolized <https://nanolize.github.io/nanolize-project-page/>`_ rewrite of `jab/bidict <https://github.com/jab/bidict/tree/299fedc89f1d70d5d41cf7922564b376d3e2d435>`_ (``299fedc8``).
+   This repository is a `nanolized <https://nvlabs.github.io/nanolize/>`_ rewrite of `jab/bidict <https://github.com/jab/bidict/tree/299fedc89f1d70d5d41cf7922564b376d3e2d435>`_ (``299fedc8``).
 
    **−51.7% rewritten tokens** excl. ``uv.lock`` (``57,009 → 27,524``) · **18 / 18 capabilities kept** (``scope=all``) · **53 / 53 frozen behavior checks pass** · **2 / 2 installation checks pass**
 
