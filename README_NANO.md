@@ -26,7 +26,7 @@ A [*nanolize*](https://nvlabs.github.io/nanolize/) rewrite of [`jab/bidict`](htt
 | **Kept Verbatim** | `0` carried files |
 | **Behavior Checks** | **53 / 53 passed** (`1,208` test cases; `29` designed test files + `8` scenario files with `231` cases; `41` nanolize test files under `tests/`) |
 | **Installation Checks** | **2 / 2 passed** (build, install, import) |
-| **Performance Criteria** | Not measured (`performance=off`) |
+| **Performance Criteria** | Not measured |
 | **Run Status** | `completed_with_gaps` (see [Section 4](#4-verification-scope--known-gaps)) |
 | **Rewrite cost and wall time** | `$80.15` · `42min` (excludes queue time) |
 
@@ -52,7 +52,7 @@ Measured across source and configuration files (excluding tests; tiktoken `cl100
 |---|---|---|
 | **Frozen behavior checks** | **53 / 53 pass** | `1,208` test cases (`29` designed test files + `8` scenario files with `231` cases under `tests/nanolize_contracts/`) |
 | **Installation checks** | **2 / 2 pass** | Package builds, installs, and imports `bidict` cleanly |
-| **Performance criteria** | Not measured | `performance=off` for the 2026-12-02 benchmark batch |
+| **Performance criteria** | Not measured | The rewrite checks did not measure speed. |
 | **Upstream unverified test replay** | **20 / 20 pass** | All `20` tests that left acceptance at conversion passed on post-delivery replay (`0` regressions) |
 
 ---
@@ -64,7 +64,7 @@ Measured across source and configuration files (excluding tests; tiktoken `cl100
 - **Recorded run gap (`completed_with_gaps`)**:
   - `original_checks_not_verified`: Of `75` original tests in `1` check, `12` were kept verbatim, `39` migrated, `4` excluded with reason, and `20` left acceptance at conversion (`13` coupled to private attributes such as `_fwdm_cls`/`_invm_cls`, plus `7` in `frozenbidict` not finished before the design session ended; `0` use only the public interface). All `20` passed when replayed post-delivery.
 - **Internal capability without direct check**: `documentation-build` (`docs/conf.py`) was rewritten without a direct check and marked exempt/retired (`17 / 17` active capabilities verified).
-- **No performance checks**: Run executed with `performance=off`.
+- **Performance** — The verification suite did not measure performance.
 - **Advisory size target**: Met (`48.28%` retained excluding `uv.lock` vs 50% target).
 
 ---
